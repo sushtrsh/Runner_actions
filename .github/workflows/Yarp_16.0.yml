@@ -131,7 +131,7 @@ jobs:
         ssh-private-key: |
           ${{ secrets.SSH_PRIVATE_KEY }}
 
-    - name: Akses repo private
+    - name: Private repo access
       env:
         GH_PAT: ${{ secrets.GH_PAT }}
       run: |
@@ -165,14 +165,14 @@ jobs:
         fi
         ~/bin/repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune
 
-        echo "==> Mengganti bootable/recovery dengan fork repo: $RECOVERY_URL (branch: $RECOVERY_BRANCH)"
+        echo "==> Recovery: $RECOVERY_URL ($RECOVERY_BRANCH)"
         rm -rf bootable/recovery
         git clone "$RECOVERY_URL" -b "$RECOVERY_BRANCH" bootable/recovery
         if [ -n "$RECOVERY_SHA" ]; then
-          echo "==> Checkout commit spesifik: $RECOVERY_SHA"
+          echo "==> Checkout: $RECOVERY_SHA"
           git -C bootable/recovery checkout "$RECOVERY_SHA"
         fi
-        echo "==> Info commit bootable/recovery:"
+        echo "==> Recovery commit:"
         git -C bootable/recovery log -1 --oneline
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
@@ -180,13 +180,13 @@ jobs:
       run: |
         cd twrp
         git clone ${{ github.event.inputs.DEVICE_TREE_URL }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./${{ github.event.inputs.DEVICE_PATH }}
-        echo "==> Info commit device tree (branch: ${{ github.event.inputs.DEVICE_TREE_BRANCH }}):"
+        echo "==> Device tree (${{ github.event.inputs.DEVICE_TREE_BRANCH }}):"
         git -C ./${{ github.event.inputs.DEVICE_PATH }} log -1 --oneline
-        echo "==> Isi patches/ di device tree:"
+        echo "==> Patches:"
         ls ./${{ github.event.inputs.DEVICE_PATH }}/patches/
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    - name: Hapus token dari git config
+    - name: Remove token
       if: always()
       run: |
         git config --global --name-only --get-regexp '^url\..*x-access-token' 2>/dev/null \
@@ -234,8 +234,8 @@ jobs:
       id: build
       run: |
         cd twrp
-        git -C bootable/recovery log -1 --format='BUILD pakai bootable/recovery: %H %cd'
-        git -C build/make log -1 --format='BUILD pakai build/make: %H %cd'
+        git -C bootable/recovery log -1 --format='Recovery: %H %cd'
+        git -C build/make log -1 --format='build/make: %H %cd'
         set +e
         source build/envsetup.sh
         source ${{ github.event.inputs.DEVICE_PATH }}/vendorsetup.sh
@@ -260,7 +260,7 @@ jobs:
         path: ~/.ccache
         key: ${{ steps.ccache.outputs.cache-primary-key }}
 
-    - name: Ukuran ramdisk
+    - name: Ramdisk size
       if: always()
       run: |
         cd twrp
@@ -276,7 +276,7 @@ jobs:
         cd twrp
         P="out/target/product/${{ github.event.inputs.DEVICE_NAME }}"
         ls -al out/target/product/ || true
-        echo "--- Target Device out dir ---"
+        echo "--- Device out ---"
         ls -al "$P" || true
         mkdir -p "${{ steps.pwd.outputs.workspace-folder }}/artifacts"
 
@@ -288,7 +288,7 @@ jobs:
 
         find "$P" -maxdepth 1 -type f -name "*.zip" -exec cp {} "${{ steps.pwd.outputs.workspace-folder }}/artifacts/" \;
 
-        # Pastikan ramdisk dan vendor-bootconfig tidak ikut terkirim
+        # Skip ramdisk/bootconfig
         rm -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/"*ramdisk*
         rm -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/"*bootconfig*
 
@@ -297,11 +297,11 @@ jobs:
           sha256sum "YARP-16.0-Unofficial-X6885.img" > "YARP-16.0-Unofficial-X6885.img.sha256"
         fi
 
-        echo "--- Final Artifacts ---"
+        echo "--- Artifacts ---"
         ls -lah
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    - name: Kirim ke Telegram
+    - name: Send to Telegram
       if: always()
       env:
         API_ID: ${{ secrets.API_ID }}
@@ -315,7 +315,7 @@ jobs:
         TARGET: ${{ github.event.inputs.BUILD_TARGET }}
         WS: ${{ steps.pwd.outputs.workspace-folder }}
       run: |
-        # Kumpulkan log patch yang gagal (kalau ada)
+        # Zip failed patch logs
         for d in "$WS/twrp/patch_debug" "$WS/patch_debug"; do
           if [ -d "$d" ]; then
             (cd "$(dirname "$d")" && zip -qr /tmp/patch_debug.zip patch_debug) || true
@@ -339,10 +339,10 @@ jobs:
         ok = e['BUILD_STATUS'] == 'success' and has_img
 
         if ok:
-            text = (f"✅ Build YARP selesai\nDevice: {e['DEVICE']}\n"
+            text = (f"✅ YARP build done\nDevice: {e['DEVICE']}\n"
                     f"Manifest: {e['MANIFEST']}\nTarget: {e['TARGET']}")
         else:
-            text = f"❌ Build YARP gagal\nDevice: {e['DEVICE']}\nLog: {e['RUN_URL']}"
+            text = f"❌ YARP build failed\nDevice: {e['DEVICE']}\nLog: {e['RUN_URL']}"
 
         client = TelegramClient(StringSession(), int(e['API_ID']), e['API_HASH'])
         with client.start(bot_token=e['BOT_TOKEN']) as c:
