@@ -51,7 +51,7 @@ on:
       DEVICE_TREE_BRANCH:
         description: 'DEVICE_TREE_BRANCH'
         required: true
-        default: 'test_X6885'
+        default: 'main'
         type: choice
         options:
           - test_X6885
