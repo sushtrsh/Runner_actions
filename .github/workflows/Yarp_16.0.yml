@@ -1,4 +1,4 @@
-name: Yarp 155SP15
+name: yarp 155SP15
 
 on:
   workflow_dispatch:
@@ -86,7 +86,7 @@ jobs:
     if: github.event.repository.owner.id == github.event.sender.id
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     steps:
 
     - name: Check Out
@@ -130,6 +130,14 @@ jobs:
       with:
         ssh-private-key: |
           ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Akses repo private
+      env:
+        GH_PAT: ${{ secrets.GH_PAT }}
+      run: |
+        if [ -n "$GH_PAT" ]; then
+          git config --global url."https://x-access-token:${GH_PAT}@github.com/sushtrsh/".insteadOf "https://github.com/sushtrsh/"
+        fi
 
     - name: Sync TWRP sources
       env:
@@ -177,6 +185,13 @@ jobs:
         echo "==> Isi patches/ di device tree:"
         ls ./${{ github.event.inputs.DEVICE_PATH }}/patches/
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
+    - name: Hapus token dari git config
+      if: always()
+      run: |
+        git config --global --name-only --get-regexp '^url\..*x-access-token' 2>/dev/null \
+          | sed 's/\.insteadof$//' \
+          | while read -r s; do git config --global --remove-section "$s"; done || true
 
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
@@ -232,16 +247,6 @@ jobs:
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
       continue-on-error: true
 
-    - name: Upload Patch Debug (jika ada patch gagal)
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: patch-debug-${{ github.event.inputs.DEVICE_NAME }}-${{ github.run_id }}
-        path: |
-          ${{ steps.pwd.outputs.workspace-folder }}/twrp/patch_debug
-          ${{ steps.pwd.outputs.workspace-folder }}/patch_debug
-        if-no-files-found: ignore
-
     - name: Show ccache statistics
       if: always() && github.event.inputs.USE_CCACHE == 'true'
       run: |
@@ -283,7 +288,7 @@ jobs:
 
         find "$P" -maxdepth 1 -type f -name "*.zip" -exec cp {} "${{ steps.pwd.outputs.workspace-folder }}/artifacts/" \;
 
-        # Pastikan ramdisk dan vendor-bootconfig tidak masuk release
+        # Pastikan ramdisk dan vendor-bootconfig tidak ikut terkirim
         rm -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/"*ramdisk*
         rm -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/"*bootconfig*
 
@@ -292,50 +297,60 @@ jobs:
           sha256sum "YARP-16.0-Unofficial-X6885.img" > "YARP-16.0-Unofficial-X6885.img.sha256"
         fi
 
-        echo "--- Final Artifacts for Release ---"
+        echo "--- Final Artifacts ---"
         ls -lah
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    - name: Upload to Release
-      id: release
-      if: ${{ !cancelled() }}
-      uses: softprops/action-gh-release@v2
-      with:
-        files: |
-          ${{ steps.pwd.outputs.workspace-folder }}/artifacts/*
-        name: YARP-16.0-Unofficial-${{ github.event.inputs.DEVICE_NAME }}-${{ github.run_id }}
-        tag_name: ${{ github.run_id }}
-        body: |
-          Manifest: ${{ github.event.inputs.MANIFEST_BRANCH }}
-          Recovery pin: ${{ github.event.inputs.RECOVERY_COMMIT || 'HEAD' }}
-          Build pin: ${{ github.event.inputs.BUILD_COMMIT || 'HEAD' }}
-          Device: ${{ github.event.inputs.DEVICE_NAME }}
-          Target: ${{ github.event.inputs.BUILD_TARGET }}
-          Build Status: ${{ steps.build.outcome }}
-          Output: YARP-16.0-Unofficial-X6885.img
-          Tested on 16.3.0155SP15
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Kirim notifikasi ke Telegram
+    - name: Kirim ke Telegram
       if: always()
       env:
-        TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        API_ID: ${{ secrets.API_ID }}
+        API_HASH: ${{ secrets.API_HASH }}
+        BOT_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         BUILD_STATUS: ${{ steps.build.outcome }}
-        RELEASE_STATUS: ${{ steps.release.outcome }}
-        RELEASE_URL: ${{ steps.release.outputs.url }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         DEVICE: ${{ github.event.inputs.DEVICE_NAME }}
         MANIFEST: ${{ github.event.inputs.MANIFEST_BRANCH }}
         TARGET: ${{ github.event.inputs.BUILD_TARGET }}
+        WS: ${{ steps.pwd.outputs.workspace-folder }}
       run: |
-        if [ "$BUILD_STATUS" = "success" ] && [ "$RELEASE_STATUS" = "success" ]; then
-          TEXT=$(printf '✅ Build YARP selesai\nDevice: %s\nManifest: %s\nTarget: %s\nRelease: %s' \
-            "$DEVICE" "$MANIFEST" "$TARGET" "$RELEASE_URL")
-        else
-          TEXT=$(printf '❌ Build YARP gagal\nDevice: %s\nLog: %s' "$DEVICE" "$RUN_URL")
-        fi
-        curl -s -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
-          --data-urlencode "chat_id=${CHAT_ID}" \
-          --data-urlencode "text=${TEXT}"
+        # Kumpulkan log patch yang gagal (kalau ada)
+        for d in "$WS/twrp/patch_debug" "$WS/patch_debug"; do
+          if [ -d "$d" ]; then
+            (cd "$(dirname "$d")" && zip -qr /tmp/patch_debug.zip patch_debug) || true
+          fi
+        done
+
+        python3 -m venv /tmp/tg
+        /tmp/tg/bin/pip install -q telethon cryptg
+        cat > /tmp/send.py <<'EOF'
+        import os, glob
+        from telethon.sync import TelegramClient
+        from telethon.sessions import StringSession
+
+        e = os.environ
+        chat = e['CHAT_ID']
+        if chat.lstrip('-').isdigit():
+            chat = int(chat)
+
+        files = sorted(glob.glob(os.path.join(e.get('WS') or '.', 'artifacts', '*')))
+        has_img = any(f.endswith('.img') for f in files)
+        ok = e['BUILD_STATUS'] == 'success' and has_img
+
+        if ok:
+            text = (f"✅ Build YARP selesai\nDevice: {e['DEVICE']}\n"
+                    f"Manifest: {e['MANIFEST']}\nTarget: {e['TARGET']}")
+        else:
+            text = f"❌ Build YARP gagal\nDevice: {e['DEVICE']}\nLog: {e['RUN_URL']}"
+
+        client = TelegramClient(StringSession(), int(e['API_ID']), e['API_HASH'])
+        with client.start(bot_token=e['BOT_TOKEN']) as c:
+            c.send_message(chat, text)
+            if ok:
+                for f in files:
+                    c.send_file(chat, f, force_document=True)
+            if os.path.exists('/tmp/patch_debug.zip'):
+                c.send_file(chat, '/tmp/patch_debug.zip', force_document=True)
+        EOF
+        /tmp/tg/bin/python /tmp/send.py
