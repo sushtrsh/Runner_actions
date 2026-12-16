@@ -47,15 +47,15 @@ on:
       DEVICE_TREE_URL:
         description: 'DEVICE_TREE_URL'
         required: true
-        default: 'https://github.com/sushtrsh/-YARP-recovery-X6885'
+        default: 'https://github.com/sushtrsh/yarp_x6885'
       DEVICE_TREE_BRANCH:
         description: 'DEVICE_TREE_BRANCH'
         required: true
-        default: 'main'
+        default: 'YARP_165SP05'
         type: choice
         options:
-          - test_X6885
-          - main
+          - YARP_165SP05
+          - YARP_155SP15
       DEVICE_PATH:
         description: 'DEVICE_PATH'
         required: true
