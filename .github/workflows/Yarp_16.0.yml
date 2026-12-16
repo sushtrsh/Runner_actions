@@ -1,4 +1,4 @@
-name: yarp 155SP15
+name: yarp
 
 on:
   workflow_dispatch:
