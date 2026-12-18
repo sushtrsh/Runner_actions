@@ -207,12 +207,13 @@ jobs:
         ~/bin/repo sync hardware/google/pixel || true
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    # ccache ditaruh di dalam out/ karena sandbox Soong bikin path di luar out/ read-only
     - name: Restore ccache
       if: github.event.inputs.USE_CCACHE == 'true'
       id: ccache
       uses: actions/cache/restore@v4
       with:
-        path: ~/.ccache
+        path: ${{ steps.pwd.outputs.workspace-folder }}/twrp/out/.ccache
         key: ${{ runner.os }}-twrp-ccache-${{ github.event.inputs.MANIFEST_BRANCH }}-${{ github.event.inputs.DEVICE_TREE_BRANCH }}-${{ github.run_id }}
         restore-keys: |
           ${{ runner.os }}-twrp-ccache-${{ github.event.inputs.MANIFEST_BRANCH }}-${{ github.event.inputs.DEVICE_TREE_BRANCH }}-
@@ -221,9 +222,10 @@ jobs:
     - name: Configure ccache
       if: github.event.inputs.USE_CCACHE == 'true'
       run: |
-        mkdir -p "$HOME/.ccache"
+        CC_DIR="${{ steps.pwd.outputs.workspace-folder }}/twrp/out/.ccache"
+        mkdir -p "$CC_DIR"
         echo "USE_CCACHE=1" >> "$GITHUB_ENV"
-        echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+        echo "CCACHE_DIR=$CC_DIR" >> "$GITHUB_ENV"
         echo "CCACHE_EXEC=$(command -v ccache)" >> "$GITHUB_ENV"
         ccache -M 10G
         ccache -z
@@ -242,7 +244,6 @@ jobs:
         export ALLOW_MISSING_DEPENDENCIES=true
         set -e
         lunch ${{ github.event.inputs.MAKEFILE_NAME }}-bp2a-eng || lunch ${{ github.event.inputs.MAKEFILE_NAME }}
-        make clean
         mka adbd ${{ github.event.inputs.BUILD_TARGET }}image -j4
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
       continue-on-error: true
@@ -251,13 +252,13 @@ jobs:
       if: always() && github.event.inputs.USE_CCACHE == 'true'
       run: |
         ccache -s
-        du -sh "$HOME/.ccache" 2>/dev/null || true
+        du -sh "${{ steps.pwd.outputs.workspace-folder }}/twrp/out/.ccache" 2>/dev/null || true
 
     - name: Save ccache
       if: always() && github.event.inputs.USE_CCACHE == 'true' && steps.ccache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
-        path: ~/.ccache
+        path: ${{ steps.pwd.outputs.workspace-folder }}/twrp/out/.ccache
         key: ${{ steps.ccache.outputs.cache-primary-key }}
 
     - name: Ramdisk size
