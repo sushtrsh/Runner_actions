@@ -301,86 +301,43 @@ jobs:
         ls -lah
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    - name: Check release artifacts
-      if: always()
-      id: release_check
-      run: |
-        if [ -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img" ] &&
-           [ -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img.sha256" ]; then
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "ready=false" >> "$GITHUB_OUTPUT"
-        fi
-
-    - name: Publish GitHub Release
-      if: always() && steps.build.outcome == 'success' && steps.release_check.outputs.ready == 'true'
+    - name: Upload to Release
       id: release
+      if: ${{ !cancelled() }}
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: yarp-16.0-${{ github.run_number }}
-        name: YARP 16.0 ${{ github.event.inputs.DEVICE_NAME }} #${{ github.run_number }}
-        body: |
-          Device: ${{ github.event.inputs.DEVICE_NAME }}
-          Manifest: ${{ github.event.inputs.MANIFEST_BRANCH }}
-          Target: ${{ github.event.inputs.BUILD_TARGET }}
-          Device tree: ${{ github.event.inputs.DEVICE_TREE_URL }} (${{ github.event.inputs.DEVICE_TREE_BRANCH }})
-          Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         files: |
           ${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img
           ${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img.sha256
-        fail_on_unmatched_files: true
-        draft: false
-        prerelease: false
+        name: ${{ github.event.inputs.DEVICE_NAME }}-${{ github.run_id }}
+        tag_name: ${{ github.run_id }}
+        body: |
+          Manifest: ${{ github.event.inputs.MANIFEST_BRANCH }}
+          Device: ${{ github.event.inputs.DEVICE_NAME }}
+          Target: ${{ github.event.inputs.BUILD_TARGET }}
+          Build: ${{ steps.build.outcome }}
+          Device tree: ${{ github.event.inputs.DEVICE_TREE_URL }} (${{ github.event.inputs.DEVICE_TREE_BRANCH }})
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
-    - name: Notify Telegram
+    - name: Kirim notifikasi ke Telegram
       if: always()
       env:
-        API_ID: ${{ secrets.API_ID }}
-        API_HASH: ${{ secrets.API_HASH }}
-        BOT_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         BUILD_STATUS: ${{ steps.build.outcome }}
+        RELEASE_STATUS: ${{ steps.release.outcome }}
+        RELEASE_URL: ${{ steps.release.outputs.url }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         DEVICE: ${{ github.event.inputs.DEVICE_NAME }}
         MANIFEST: ${{ github.event.inputs.MANIFEST_BRANCH }}
         TARGET: ${{ github.event.inputs.BUILD_TARGET }}
-        WS: ${{ steps.pwd.outputs.workspace-folder }}
-        RELEASE_READY: ${{ steps.release_check.outputs.ready }}
-        RELEASE_URL: ${{ steps.release.outputs.url }}
       run: |
-        # Zip failed patch logs
-        for d in "$WS/twrp/patch_debug" "$WS/patch_debug"; do
-          if [ -d "$d" ]; then
-            (cd "$(dirname "$d")" && zip -qr /tmp/patch_debug.zip patch_debug) || true
-          fi
-        done
-
-        python3 -m venv /tmp/tg
-        /tmp/tg/bin/pip install -q telethon cryptg
-        cat > /tmp/send.py <<'EOF'
-        import os
-        from telethon.sync import TelegramClient
-        from telethon.sessions import StringSession
-
-        e = os.environ
-        chat = e['CHAT_ID']
-        if chat.lstrip('-').isdigit():
-            chat = int(chat)
-
-        ok = e['BUILD_STATUS'] == 'success' and e.get('RELEASE_READY') == 'true'
-        if ok:
-            text = (
-                f"✅ YARP build done\nDevice: {e['DEVICE']}\n"
-                f"Manifest: {e['MANIFEST']}\nTarget: {e['TARGET']}\n"
-                f"Release: {e['RELEASE_URL']}"
-            )
-        else:
-            text = f"❌ YARP build failed\nDevice: {e['DEVICE']}\nLog: {e['RUN_URL']}"
-
-        client = TelegramClient(StringSession(), int(e['API_ID']), e['API_HASH'])
-        with client.start(bot_token=e['BOT_TOKEN']) as c:
-            c.send_message(chat, text)
-            if os.path.exists('/tmp/patch_debug.zip'):
-                c.send_file(chat, '/tmp/patch_debug.zip', force_document=True)
-        EOF
-        /tmp/tg/bin/python /tmp/send.py
+        if [ "$BUILD_STATUS" = "success" ] && [ "$RELEASE_STATUS" = "success" ]; then
+          TEXT=$(printf '✅ Build selesai\nDevice: %s\nManifest: %s\nTarget: %s\nRelease: %s' \
+            "$DEVICE" "$MANIFEST" "$TARGET" "$RELEASE_URL")
+        else
+          TEXT=$(printf '❌ Build gagal\nDevice: %s\nLog: %s' "$DEVICE" "$RUN_URL")
+        fi
+        curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+          --data-urlencode "chat_id=${CHAT_ID}" \
+          --data-urlencode "text=${TEXT}"
