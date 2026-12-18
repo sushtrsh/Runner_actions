@@ -270,36 +270,12 @@ jobs:
         du -ah $P/recovery/root 2>/dev/null | sort -rh | head -30 || true
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    - name: Check output files
+    - name: Check the output directory before uploading
       if: ${{ !cancelled() }}
       run: |
-        cd twrp
-        P="out/target/product/${{ github.event.inputs.DEVICE_NAME }}"
-        ls -al out/target/product/ || true
-        echo "--- Device out ---"
-        ls -al "$P" || true
-        mkdir -p "${{ steps.pwd.outputs.workspace-folder }}/artifacts"
-
-        if [ -f "$P/vendor_boot.img" ]; then
-          cp "$P/vendor_boot.img" "${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img"
-        elif [ -f "$P/vendorboot.img" ]; then
-          cp "$P/vendorboot.img" "${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img"
-        fi
-
-        find "$P" -maxdepth 1 -type f -name "*.zip" -exec cp {} "${{ steps.pwd.outputs.workspace-folder }}/artifacts/" \;
-
-        # Skip ramdisk/bootconfig
-        rm -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/"*ramdisk*
-        rm -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/"*bootconfig*
-
-        cd "${{ steps.pwd.outputs.workspace-folder }}/artifacts"
-        if [ -f "YARP-16.0-Unofficial-X6885.img" ]; then
-          sha256sum "YARP-16.0-Unofficial-X6885.img" > "YARP-16.0-Unofficial-X6885.img.sha256"
-        fi
-
-        echo "--- Artifacts ---"
-        ls -lah
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+        ls -al ${{ steps.pwd.outputs.workspace-folder }}/twrp/out/target/product/ || true
+        echo
+        ls -al ${{ steps.pwd.outputs.workspace-folder }}/twrp/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/ || true
 
     - name: Upload to Release
       id: release
@@ -307,8 +283,7 @@ jobs:
       uses: softprops/action-gh-release@v2
       with:
         files: |
-          ${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img
-          ${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img.sha256
+          ${{ steps.pwd.outputs.workspace-folder }}/twrp/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/vendor_boot.img
         name: ${{ github.event.inputs.DEVICE_NAME }}-${{ github.run_id }}
         tag_name: ${{ github.run_id }}
         body: |
