@@ -84,7 +84,7 @@ on:
 jobs:
   build:
     if: github.event.repository.owner.id == github.event.sender.id
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
@@ -243,7 +243,7 @@ jobs:
         set -e
         lunch ${{ github.event.inputs.MAKEFILE_NAME }}-bp2a-eng || lunch ${{ github.event.inputs.MAKEFILE_NAME }}
         make clean
-        mka adbd ${{ github.event.inputs.BUILD_TARGET }}image -j2
+        mka adbd ${{ github.event.inputs.BUILD_TARGET }}image -j4
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
       continue-on-error: true
 
