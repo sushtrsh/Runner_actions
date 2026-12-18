@@ -86,7 +86,7 @@ jobs:
     if: github.event.repository.owner.id == github.event.sender.id
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
     steps:
 
     - name: Check Out
@@ -301,7 +301,38 @@ jobs:
         ls -lah
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    - name: Send to Telegram
+    - name: Check release artifacts
+      if: always()
+      id: release_check
+      run: |
+        if [ -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img" ] &&
+           [ -f "${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img.sha256" ]; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Publish GitHub Release
+      if: always() && steps.build.outcome == 'success' && steps.release_check.outputs.ready == 'true'
+      id: release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: yarp-16.0-${{ github.run_number }}
+        name: YARP 16.0 ${{ github.event.inputs.DEVICE_NAME }} #${{ github.run_number }}
+        body: |
+          Device: ${{ github.event.inputs.DEVICE_NAME }}
+          Manifest: ${{ github.event.inputs.MANIFEST_BRANCH }}
+          Target: ${{ github.event.inputs.BUILD_TARGET }}
+          Device tree: ${{ github.event.inputs.DEVICE_TREE_URL }} (${{ github.event.inputs.DEVICE_TREE_BRANCH }})
+          Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        files: |
+          ${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img
+          ${{ steps.pwd.outputs.workspace-folder }}/artifacts/YARP-16.0-Unofficial-X6885.img.sha256
+        fail_on_unmatched_files: true
+        draft: false
+        prerelease: false
+
+    - name: Notify Telegram
       if: always()
       env:
         API_ID: ${{ secrets.API_ID }}
@@ -314,6 +345,8 @@ jobs:
         MANIFEST: ${{ github.event.inputs.MANIFEST_BRANCH }}
         TARGET: ${{ github.event.inputs.BUILD_TARGET }}
         WS: ${{ steps.pwd.outputs.workspace-folder }}
+        RELEASE_READY: ${{ steps.release_check.outputs.ready }}
+        RELEASE_URL: ${{ steps.release.outputs.url }}
       run: |
         # Zip failed patch logs
         for d in "$WS/twrp/patch_debug" "$WS/patch_debug"; do
@@ -325,7 +358,7 @@ jobs:
         python3 -m venv /tmp/tg
         /tmp/tg/bin/pip install -q telethon cryptg
         cat > /tmp/send.py <<'EOF'
-        import os, glob
+        import os
         from telethon.sync import TelegramClient
         from telethon.sessions import StringSession
 
@@ -334,22 +367,19 @@ jobs:
         if chat.lstrip('-').isdigit():
             chat = int(chat)
 
-        files = sorted(glob.glob(os.path.join(e.get('WS') or '.', 'artifacts', '*')))
-        has_img = any(f.endswith('.img') for f in files)
-        ok = e['BUILD_STATUS'] == 'success' and has_img
-
+        ok = e['BUILD_STATUS'] == 'success' and e.get('RELEASE_READY') == 'true'
         if ok:
-            text = (f"✅ YARP build done\nDevice: {e['DEVICE']}\n"
-                    f"Manifest: {e['MANIFEST']}\nTarget: {e['TARGET']}")
+            text = (
+                f"✅ YARP build done\nDevice: {e['DEVICE']}\n"
+                f"Manifest: {e['MANIFEST']}\nTarget: {e['TARGET']}\n"
+                f"Release: {e['RELEASE_URL']}"
+            )
         else:
             text = f"❌ YARP build failed\nDevice: {e['DEVICE']}\nLog: {e['RUN_URL']}"
 
         client = TelegramClient(StringSession(), int(e['API_ID']), e['API_HASH'])
         with client.start(bot_token=e['BOT_TOKEN']) as c:
             c.send_message(chat, text)
-            if ok:
-                for f in files:
-                    c.send_file(chat, f, force_document=True)
             if os.path.exists('/tmp/patch_debug.zip'):
                 c.send_file(chat, '/tmp/patch_debug.zip', force_document=True)
         EOF
