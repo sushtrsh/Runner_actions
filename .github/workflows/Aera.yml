@@ -14,7 +14,7 @@ on:
       DEVICE_TREE_URL:
         description: 'Device tree URL'
         required: true
-        default: 'https://github.com/sushtrsh/aera.git'
+        default: 'https://github.com/sushtrsh/recovery_tree_x6885.git'
       DEVICE_TREE_BRANCH:
         description: 'DEVICE_TREE_BRANCH'
         required: true
