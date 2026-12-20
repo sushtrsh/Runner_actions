@@ -47,14 +47,14 @@ on:
       DEVICE_TREE_URL:
         description: 'DEVICE_TREE_URL'
         required: true
-        default: 'https://github.com/sushtrsh/yarp_x6885'
+        default: 'https://github.com/sushtrsh/recovery_tree_x6885'
       DEVICE_TREE_BRANCH:
         description: 'DEVICE_TREE_BRANCH'
         required: true
-        default: 'YARP_165SP05'
+        default: 'YARP_165SP09'
         type: choice
         options:
-          - YARP_165SP05
+          - YARP_165SP09
           - YARP_155SP15
       DEVICE_PATH:
         description: 'DEVICE_PATH'
@@ -72,6 +72,10 @@ on:
         description: 'BUILD_TARGET'
         required: true
         default: 'vendorboot'
+      TESTED_ON:
+        description: 'Tested on (firmware version)'
+        required: false
+        default: '16.3.0165SP09'
       USE_CCACHE:
         description: 'Use ccache'
         required: true
@@ -292,8 +296,7 @@ jobs:
           Device: ${{ github.event.inputs.DEVICE_NAME }}
           Target: ${{ github.event.inputs.BUILD_TARGET }}
           Build: ${{ steps.build.outcome }}
-          Device tree: ${{ github.event.inputs.DEVICE_TREE_URL }} (${{ github.event.inputs.DEVICE_TREE_BRANCH }})
-          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          Tested on ${{ github.event.inputs.TESTED_ON }}
 
     - name: Kirim notifikasi ke Telegram
       if: always()
