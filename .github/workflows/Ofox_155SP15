@@ -1,4 +1,4 @@
-name: Ofox_X6885_16.3.0155SP15
+name: ofox_14.1
 
 on:
   workflow_dispatch:
@@ -14,11 +14,11 @@ on:
       DEVICE_TREE_URL:
         description: 'DEVICE_TREE_URL'
         required: true
-        default: 'https://github.com/sushtrsh/x6885_a16'
+        default: 'https://github.com/sushtrsh/recovery_tree_x6885'
       DEVICE_TREE_BRANCH:
         description: 'DEVICE_TREE_BRANCH'
         required: true
-        default: 'main'
+        default: 'OFOX_155SP15'
       DEVICE_PATH:
         description: 'DEVICE_PATH'
         required: true
