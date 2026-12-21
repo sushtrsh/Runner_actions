@@ -196,7 +196,6 @@ jobs:
         lunch ${{ github.event.inputs.MAKEFILE_NAME }}-bp2a-eng || lunch ${{ github.event.inputs.MAKEFILE_NAME }}
         mka adbd ${{ github.event.inputs.BUILD_TARGET }}image -j$(nproc --all)
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-      continue-on-error: true
 
     - name: Show ccache statistics
       if: always() && github.event.inputs.USE_CCACHE == 'true'
@@ -220,7 +219,7 @@ jobs:
 
     - name: Upload to Release
       id: release
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       uses: softprops/action-gh-release@v2
       with:
         files: |
