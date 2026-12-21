@@ -269,11 +269,14 @@ jobs:
         MANIFEST: ${{ github.event.inputs.MANIFEST_BRANCH }}
         TARGET: ${{ github.event.inputs.BUILD_TARGET }}
       run: |
+        BUILD_LABEL="Fox_${MANIFEST}"
         if [ "$BUILD_STATUS" = "success" ] && [ "$RELEASE_STATUS" = "success" ]; then
-          TEXT=$(printf '✅ Build selesai\nDevice: %s\nManifest: %s\nTarget: %s\nRelease: %s' \
-            "$DEVICE" "$MANIFEST" "$TARGET" "$RELEASE_URL")
+          RELEASE_URL="${RELEASE_URL:-${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_RUN_ID}}"
+          TEXT=$(printf '✅ Build %s selesai\nDevice: %s\nManifest: %s\nTarget: %s\nRelease: %s' \
+            "$BUILD_LABEL" "$DEVICE" "$MANIFEST" "$TARGET" "$RELEASE_URL")
         else
-          TEXT=$(printf '❌ Build gagal\nDevice: %s\nLog: %s' "$DEVICE" "$RUN_URL")
+          TEXT=$(printf '❌ Build %s gagal\nDevice: %s\nLog: %s' \
+            "$BUILD_LABEL" "$DEVICE" "$RUN_URL")
         fi
         curl -s -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
           --data-urlencode "chat_id=${CHAT_ID}" \
