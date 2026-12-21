@@ -3,12 +3,12 @@ name: ofox_16.0
 on:
   workflow_dispatch:
     inputs:
-      SYNC_URL:
-        description: 'SYNC_URL'
+      MANIFEST_URL:
+        description: 'MANIFEST_URL (OrangeFox manifest repo)'
         required: true
-        default: 'https://gitlab.com/OrangeFox/sync.git'
+        default: 'https://gitlab.com/OrangeFox/Manifest.git'
       MANIFEST_BRANCH:
-        description: 'MANIFEST_BRANCH (OrangeFox branch)'
+        description: 'MANIFEST_BRANCH (OrangeFox branch number; repo branch is fox_<value>)'
         required: true
         default: '16.0'
       RECOVERY_REPO_URL:
@@ -63,7 +63,7 @@ on:
 jobs:
   build:
     if: github.event.repository.owner.id == github.event.sender.id
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
@@ -106,12 +106,15 @@ jobs:
           ssh-private-key: |
             ${{ secrets.SSH_PRIVATE_KEY }}
 
-    - name: Sync OrangeFox sources (complete fox_16.0 manifest)
+    - name: Sync OrangeFox sources (minimal manifest)
       run: |
         cd ${{ steps.pwd.outputs.workspace-folder }}
-        git clone ${{ github.event.inputs.SYNC_URL }}
-        cd sync
-        ./orangefox_sync.sh --branch ${{ github.event.inputs.MANIFEST_BRANCH }} --path ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
+        git config --global user.name "GitHub Actions"
+        git config --global user.email "actions@github.com"
+        mkdir -p fox_${{ github.event.inputs.MANIFEST_BRANCH }}
+        cd fox_${{ github.event.inputs.MANIFEST_BRANCH }}
+        repo init --depth=1 -u "${{ github.event.inputs.MANIFEST_URL }}" -b "fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
+        repo sync -c -j$(nproc --all) --no-clone-bundle --no-tags --optimized-fetch --prune
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
     - name: Pin bootable/recovery
