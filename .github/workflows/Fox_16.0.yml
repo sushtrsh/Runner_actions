@@ -177,6 +177,7 @@ jobs:
         echo "USE_CCACHE=1" >> "$GITHUB_ENV"
         echo "CCACHE_DIR=$CC_DIR" >> "$GITHUB_ENV"
         echo "CCACHE_EXEC=$(command -v ccache)" >> "$GITHUB_ENV"
+        export CCACHE_DIR="$CC_DIR"
         ccache -M 10G
         ccache -z
         echo "Cache hit: ${{ steps.ccache.outputs.cache-hit }}"
