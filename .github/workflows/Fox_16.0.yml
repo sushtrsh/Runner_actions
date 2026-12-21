@@ -157,6 +157,25 @@ jobs:
         repo sync hardware/google/interfaces || true
         repo sync hardware/google/pixel || true
 
+    - name: Compute source fingerprint
+      id: source
+      run: |
+        cd ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
+        MANIFEST_SNAPSHOT="$RUNNER_TEMP/source-manifest.xml"
+        if repo manifest -r -o "$MANIFEST_SNAPSHOT" >/dev/null 2>&1; then
+          SOURCE_KEY=$(sha256sum "$MANIFEST_SNAPSHOT" | cut -d' ' -f1)
+        else
+          SOURCE_KEY=$(
+            {
+              git -C bootable/recovery rev-parse HEAD
+              git -C ./${{ github.event.inputs.DEVICE_PATH }} rev-parse HEAD
+            } | sha256sum | cut -d' ' -f1
+          )
+        fi
+        echo "key=${SOURCE_KEY}" >> "$GITHUB_OUTPUT"
+        echo "Source cache key: ${SOURCE_KEY}"
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
     # ccache lives inside out/ because the Soong sandbox makes paths outside out/ read-only
     - name: Restore ccache
       if: github.event.inputs.USE_CCACHE == 'true'
@@ -164,7 +183,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/out/.ccache
-        key: ${{ runner.os }}-orangefox-ccache-${{ github.event.inputs.MANIFEST_BRANCH }}-${{ github.event.inputs.DEVICE_TREE_BRANCH }}-${{ github.run_id }}
+        key: ${{ runner.os }}-orangefox-ccache-${{ github.event.inputs.MANIFEST_BRANCH }}-${{ github.event.inputs.DEVICE_TREE_BRANCH }}-${{ steps.source.outputs.key }}
         restore-keys: |
           ${{ runner.os }}-orangefox-ccache-${{ github.event.inputs.MANIFEST_BRANCH }}-${{ github.event.inputs.DEVICE_TREE_BRANCH }}-
           ${{ runner.os }}-orangefox-ccache-${{ github.event.inputs.MANIFEST_BRANCH }}-
