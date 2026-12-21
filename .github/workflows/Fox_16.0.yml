@@ -232,9 +232,8 @@ jobs:
           Device: ${{ github.event.inputs.DEVICE_NAME }}
           Target: ${{ github.event.inputs.BUILD_TARGET }}
           Build: ${{ steps.build.outcome }}
-          Recovery: ${{ github.event.inputs.RECOVERY_REPO_BRANCH }} @ ${{ github.event.inputs.RECOVERY_COMMIT }}
           Tested on:
-          - ${{ github.event.inputs.TESTED_ON }}
+          ${{ github.event.inputs.TESTED_ON }}
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
