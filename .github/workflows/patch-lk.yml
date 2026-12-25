@@ -1,0 +1,134 @@
+name: Patch X6885 LK
+
+on:
+  workflow_dispatch:
+    inputs:
+      lk_repo:
+        description: 'Optional source: owner/repo, git URL, or direct file URL (GitHub blob/raw link). Empty = use LK in this repo root.'
+        required: false
+        default: ''
+        type: string
+  push:
+    paths:
+      - 'lk.img'
+      - 'lk_a.img'
+      - 'lk.bin'
+      - 'lk_a.bin'
+
+permissions:
+  contents: read
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve LK input
+        shell: bash
+        env:
+          LK_REPO: ${{ inputs.lk_repo }}
+          LK_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          set -euo pipefail
+          candidates=(lk.img lk_a.img lk.bin lk_a.bin)
+          src_dir="."
+          input=""
+
+          if [ -n "$LK_REPO" ]; then
+            file_url=""
+            if [[ "$LK_REPO" =~ ^https?://github\.com/([^/]+)/([^/]+)/blob/(.+)$ ]]; then
+              path="${BASH_REMATCH[3]%%\?*}"
+              path="${path%%#*}"
+              file_url="https://raw.githubusercontent.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/${path}"
+            elif [[ "$LK_REPO" =~ ^https?://github\.com/([^/]+)/([^/]+)/raw/(.+)$ ]]; then
+              path="${BASH_REMATCH[3]%%\?*}"
+              path="${path%%#*}"
+              file_url="https://raw.githubusercontent.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/${path}"
+            elif [[ "$LK_REPO" == http://* || "$LK_REPO" == https://* ]]; then
+              case "$LK_REPO" in
+                *.img|*.img\?*|*.img#*|*.bin|*.bin\?*|*.bin#*|*raw.githubusercontent.com/*) file_url="$LK_REPO" ;;
+              esac
+            fi
+
+            if [ -n "$file_url" ]; then
+              file_url="${file_url%%\?*}"
+              mkdir -p "$RUNNER_TEMP/lk-src"
+              out="$RUNNER_TEMP/lk-src/$(basename "$file_url")"
+              echo "downloading LK file: $file_url"
+              if [ -n "$LK_TOKEN" ]; then
+                echo "::add-mask::$LK_TOKEN"
+                curl -fsSL -H "Authorization: Bearer ${LK_TOKEN}" -o "$out" "$file_url"
+              else
+                curl -fsSL -o "$out" "$file_url"
+              fi
+              input="$out"
+              echo "source url: $LK_REPO"
+            else
+              tmp="$RUNNER_TEMP/lk-src"
+              rm -rf "$tmp"
+              mkdir -p "$tmp"
+              repo="$LK_REPO"
+              case "$repo" in
+                http://*|https://*|git@*) url="$repo" ;;
+                *)
+                  repo="${repo%.git}"
+                  url="https://github.com/${repo}.git"
+                  if [ -n "$LK_TOKEN" ]; then
+                    echo "::add-mask::$LK_TOKEN"
+                    url="https://x-access-token:${LK_TOKEN}@github.com/${repo}.git"
+                  fi
+                  ;;
+              esac
+              git clone -q --depth 1 "$url" "$tmp"
+              src_dir="$tmp"
+              echo "source repo: $LK_REPO"
+            fi
+          fi
+
+          if [ -z "$input" ]; then
+            for c in "${candidates[@]}"; do
+              if [ -f "$src_dir/$c" ]; then
+                input="$src_dir/$c"
+                break
+              fi
+            done
+          fi
+
+          if [ -z "$input" ] || [ ! -f "$input" ]; then
+            echo "ERROR: no LK image found in $src_dir (expected one of: ${candidates[*]})"
+            find "$src_dir" -maxdepth 2 -type f | head -50
+            exit 1
+          fi
+
+          echo "LK input: $input ($(stat -c%s "$input") bytes)"
+          echo "LK_INPUT=$input" >> "$GITHUB_ENV"
+          echo "LK_NAME=$(basename "$input")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install capstone (disassembly check)
+        run: python3 -m pip install --quiet capstone
+
+      - name: Apply LK patch
+        run: python3 scripts/patch_lk.py "$LK_INPUT" lk_a_patched.img
+
+      - name: Verify diff
+        run: |
+          sha256sum "$LK_INPUT" lk_a_patched.img | tee sha256sums.txt
+          cmp -l "$LK_INPUT" lk_a_patched.img > cmp.txt || true
+          changed=$(wc -l < cmp.txt)
+          echo "changed bytes: $changed"
+          cat cmp.txt
+          test "$changed" -eq 17
+
+      - name: Upload patched image
+        uses: actions/upload-artifact@v4
+        with:
+          name: lk_a_patched
+          path: |
+            lk_a_patched.img
+            sha256sums.txt
+          if-no-files-found: error
