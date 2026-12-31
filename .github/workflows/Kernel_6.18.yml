@@ -130,6 +130,8 @@ jobs:
           mkdir -p "$OUT"
           export KVER=6.18
           export OUT_DIR="$WS/out_bazel_${DEVICE}"
+          export BAZEL_EXTRA_ARGS="--jobs=$(nproc --all)"
+          echo "bazel jobs: $(nproc --all)"
           cd "$WS"
           set +e
           "$MONO/manifest/build.sh" "$VARIANT" 2>&1 | tee "$OUT/build.log"
