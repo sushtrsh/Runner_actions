@@ -1,0 +1,177 @@
+name: Kernel 6.18 Test Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      DEVICE:
+        description: 'Target device profile'
+        required: true
+        default: 'x6885'
+      VARIANT:
+        description: 'Build variant'
+        required: true
+        default: 'user'
+        type: choice
+        options:
+          - 'user'
+          - 'userdebug'
+          - 'eng'
+      KERNEL_REF:
+        description: 'Branch/tag/commit of sushtrsh/kernel-6.18'
+        required: true
+        default: 'main'
+      UPLOAD_STAGING:
+        description: 'Upload staged .ko tarball as artifact'
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+jobs:
+  build:
+    if: github.event.repository.owner.id == github.event.sender.id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    steps:
+      - name: Check out workflow repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: rokibhasansagar/slimhub_actions@main
+
+      - name: Cleanup runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker system prune -af || true
+          df -h /
+
+      - name: Prepare build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -yq git-core gnupg flex bison build-essential zip curl zlib1g-dev \
+            libc6-dev-i386 libncurses6 libncurses-dev x11proto-core-dev libx11-dev \
+            libgl1-mesa-dev libxml2 libxml2-utils xsltproc unzip fontconfig patch aria2 \
+            python3 python-is-python3 ccache rsync bc zstd lz4 cpio kmod llvm binutils \
+            device-tree-compiler
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          git config --global http.version HTTP/1.1
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 120
+
+      - name: Check out kernel tree
+        uses: actions/checkout@v4
+        with:
+          repository: sushtrsh/kernel-6.18
+          ref: ${{ inputs.KERNEL_REF }}
+          token: ${{ secrets.GH_PAT }}
+          path: kernel-6.18
+          fetch-depth: 1
+
+      - name: Set swap space
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Sync Linux 6.18 workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          MONO="$GITHUB_WORKSPACE/kernel-6.18"
+          WS="$GITHUB_WORKSPACE/ws"
+          mkdir -p "$WS/vendor/mediatek"
+          cp -a "$MONO/kernel_device_modules-6.18" "$WS/kernel_device_modules-6.18"
+          cp -a "$MONO/vendor/mediatek/kernel_modules" "$WS/vendor/mediatek/kernel_modules"
+          cd "$WS"
+          repo init -u https://android.googlesource.com/kernel/manifest \
+            -b common-android17-6.18-2026-09 --depth=1
+          mkdir -p .repo/local_manifests
+          python3 - "$MONO/manifest" <<'PY'
+          import pathlib, re, sys
+          src = pathlib.Path(sys.argv[1])
+          for name, dst in (("local_manifest-6.18.xml", "x6885-6.18.xml"),
+                            ("local_manifest-6.18-lts.xml", "zz-x6885-6.18-lts.xml")):
+              text = (src / name).read_text()
+              text = re.sub(r'\s*<project path="kernel_device_modules-6\.18".*?/>', '', text, flags=re.S)
+              text = re.sub(r'\s*<project path="vendor/mediatek/kernel_modules".*?/>', '', text, flags=re.S)
+              pathlib.Path(".repo/local_manifests", dst).write_text(text)
+          PY
+          for attempt in 1 2 3; do
+            repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune && break
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep 30
+          done
+          bash "$MONO/manifest/setup.sh"
+          ls -d kernel_device_modules-6.18 vendor/mediatek/kernel_modules common
+          df -h /
+
+      - name: Build kernel modules
+        shell: bash
+        env:
+          DEVICE: ${{ inputs.DEVICE }}
+          VARIANT: ${{ inputs.VARIANT }}
+        run: |
+          set -euo pipefail
+          MONO="$GITHUB_WORKSPACE/kernel-6.18"
+          WS="$GITHUB_WORKSPACE/ws"
+          OUT="$GITHUB_WORKSPACE/artifacts"
+          mkdir -p "$OUT"
+          export KVER=6.18
+          export OUT_DIR="$WS/out_bazel_${DEVICE}"
+          cd "$WS"
+          set +e
+          "$MONO/manifest/build.sh" "$VARIANT" 2>&1 | tee "$OUT/build.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          grep -aE "^(ERROR|FAILED|error:)" "$OUT/build.log" | tail -40 || true
+          exit "$rc"
+
+      - name: Collect build outputs
+        if: always()
+        shell: bash
+        env:
+          OUT_LABEL: ${{ inputs.DEVICE }}
+        run: |
+          set -euo pipefail
+          WS="$GITHUB_WORKSPACE/ws"
+          OUT="$GITHUB_WORKSPACE/artifacts"
+          mkdir -p "$OUT"
+          stg=""
+          for d in "$WS"/out_bazel_*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_customer_modules_install.*/staging/lib/modules/6.18.*; do
+            if [ -d "$d" ]; then stg="$d"; fi
+          done
+          if [ -n "$stg" ]; then
+            echo "staging: $stg"
+            echo "module count: $(ls -1 "$stg"/*.ko | wc -l)"
+            ls -1 "$stg"/*.ko | xargs -n1 basename | sort > "$OUT/modules.txt"
+            if [ "${{ inputs.UPLOAD_STAGING }}" = "true" ]; then
+              tar -C "$stg" -czf "$OUT/${OUT_LABEL}-staging-modules.tar.gz" .
+            fi
+          else
+            echo "no staging directory found"
+          fi
+          for img in "$WS"/out_bazel_*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_kernel_aarch64.*/Image; do
+            [ -f "$img" ] && cp "$img" "$OUT/Image-$(basename "$(dirname "$img")")" || true
+          done
+          ls -lah "$OUT"
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 'x6885-6.18-build-${{ github.run_id }}'
+          path: '${{ github.workspace }}/artifacts/*'
+          if-no-files-found: warn
+          retention-days: 5
