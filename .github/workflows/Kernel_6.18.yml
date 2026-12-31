@@ -175,36 +175,42 @@ jobs:
           WS="$GITHUB_WORKSPACE/ws"
           OUT="$GITHUB_WORKSPACE/artifacts"
           mkdir -p "$OUT"
-          stg=""
-          moddir=""
           stg=$(find -L "$WS" -type d -path "*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_customer_modules_install.*/staging/lib/modules/6.18.*" 2>/dev/null | head -n1 || true)
+          moddir=$(find -L "$WS" -type d -path "*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_customer_modules_install.${{ inputs.VARIANT }}" 2>/dev/null | head -n1 || true)
+          src=""
+          stg_count=0
+          mod_count=0
           if [ -n "$stg" ]; then
+            stg_count=$(find -L "$stg" -type f -name '*.ko' 2>/dev/null | wc -l | tr -d ' ' || true)
+          fi
+          if [ -n "$moddir" ]; then
+            mod_count=$(find -L "$moddir" -type f -name '*.ko' 2>/dev/null | wc -l | tr -d ' ' || true)
+          fi
+          if [ "$stg_count" -gt 0 ]; then
+            src="$stg"
             echo "staging: $stg"
-            echo "module count: $(ls -1 "$stg"/*.ko | wc -l)"
-            ls -1 "$stg"/*.ko | xargs -n1 basename | sort > "$OUT/modules.txt"
+          elif [ "$mod_count" -gt 0 ]; then
+            src="$moddir"
+            echo "module output: $moddir"
+          fi
+          if [ -n "$src" ]; then
+            find -L "$src" -type f -name '*.ko' -printf '%f\n' 2>/dev/null | sort > "$OUT/modules.txt"
+            echo "module count: $(wc -l < "$OUT/modules.txt")"
             if [ "${{ inputs.UPLOAD_STAGING }}" = "true" ]; then
-              tar -C "$stg" -czf "$OUT/${OUT_LABEL}-staging-modules.tar.gz" .
+              rm -rf "$OUT/staging-pack"
+              mkdir -p "$OUT/staging-pack/lib/modules/6.18"
+              find -L "$src" -type f -name '*.ko' -exec cp -L -t "$OUT/staging-pack/lib/modules/6.18/" {} + 2>/dev/null || true
+              tar -C "$OUT/staging-pack" -czf "$OUT/${OUT_LABEL}-staging-modules.tar.gz" .
+              rm -rf "$OUT/staging-pack"
             fi
           else
-            moddir=$(find -L "$WS" -type d -path "*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_customer_modules_install.${{ inputs.VARIANT }}" 2>/dev/null | head -n1 || true)
-            if [ -n "$moddir" ] && ls "$moddir"/*.ko >/dev/null 2>&1; then
-              echo "module output: $moddir"
-              echo "module count: $(ls -1 "$moddir"/*.ko | wc -l)"
-              ls -1 "$moddir"/*.ko | xargs -n1 basename | sort > "$OUT/modules.txt"
-              if [ "${{ inputs.UPLOAD_STAGING }}" = "true" ]; then
-                rm -rf "$OUT/staging-pack"
-                mkdir -p "$OUT/staging-pack/lib/modules/6.18"
-                cp -a "$moddir"/*.ko "$OUT/staging-pack/lib/modules/6.18/"
-                tar -C "$OUT/staging-pack" -czf "$OUT/${OUT_LABEL}-staging-modules.tar.gz" .
-                rm -rf "$OUT/staging-pack"
-              fi
-            else
-              echo "no staging directory or module output found"
-              echo "debug module dirs:"
-              find -L "$WS" -type d -name "mgk_64_k618_customer_modules_install.*" 2>/dev/null | head -n10 || true
-              echo "debug bazel-out dirs:"
-              find -L "$WS" -maxdepth 5 -type d -name "bazel-out" 2>/dev/null | head -n5 || true
-            fi
+            echo "no staging directory or module output found"
+            echo "debug staging dir: $stg (ko count: $stg_count)"
+            [ -n "$stg" ] && find -L "$stg" -maxdepth 2 -ls 2>/dev/null | head -n20 || true
+            echo "debug module dir: $moddir (ko count: $mod_count)"
+            [ -n "$moddir" ] && find -L "$moddir" -maxdepth 1 -ls 2>/dev/null | head -n20 || true
+            echo "debug module dirs:"
+            find -L "$WS" -type d -name "mgk_64_k618_customer_modules_install.*" 2>/dev/null | head -n10 || true
           fi
           img=$(find -L "$WS" -type f -path "*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_kernel_aarch64.*/Image" 2>/dev/null | head -n1 || true)
           if [ -n "$img" ]; then
