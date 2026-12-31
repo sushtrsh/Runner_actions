@@ -92,12 +92,18 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -uo pipefail
-          gh api --paginate "repos/$REPO/actions/caches?per_page=100" \
-            --jq '.actions_caches[] | select(.key | startswith("Linux-kernel-6.18-")) | .id' |
+          curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/actions/caches?per_page=100" |
+          jq -r '.actions_caches[] | select(.key | startswith("Linux-kernel-6.18-")) | .id' |
           while read -r id; do
             [ -n "$id" ] || continue
             echo "Deleting cache $id"
-            gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null 2>&1 || true
+            curl -fsSL -X DELETE \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/actions/caches/$id" >/dev/null || true
           done || true
 
       - name: Configure build cache
