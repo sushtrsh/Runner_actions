@@ -71,6 +71,30 @@ jobs:
           git config --global http.lowSpeedLimit 1000
           git config --global http.lowSpeedTime 120
 
+      - name: Restore build cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.ccache
+            ~/.cache/bazel-disk
+            ~/.cache/bazelisk
+          key: ${{ runner.os }}-kernel-6.18-${{ inputs.DEVICE }}-${{ inputs.VARIANT }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-kernel-6.18-${{ inputs.DEVICE }}-${{ inputs.VARIANT }}-
+            ${{ runner.os }}-kernel-6.18-${{ inputs.DEVICE }}-
+
+      - name: Configure build cache
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.ccache" "$HOME/.cache/bazel-disk"
+          echo "USE_CCACHE=1" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_EXEC=$(command -v ccache)" >> "$GITHUB_ENV"
+          ccache -M 5G
+          ccache -z
+          echo "Cache hit: ${{ steps.cache.outputs.cache-hit }}"
+
       - name: Check out kernel tree
         uses: actions/checkout@v4
         with:
@@ -130,7 +154,8 @@ jobs:
           mkdir -p "$OUT"
           export KVER=6.18
           export OUT_DIR="$WS/out_bazel_${DEVICE}"
-          export BAZEL_EXTRA_ARGS="--jobs=$(nproc --all)"
+          export BAZEL_EXTRA_ARGS="--jobs=$(nproc --all) --disk_cache=$HOME/.cache/bazel-disk"
+          mkdir -p "$HOME/.cache/bazel-disk"
           echo "bazel jobs: $(nproc --all)"
           cd "$WS"
           set +e
@@ -177,3 +202,20 @@ jobs:
           path: '${{ github.workspace }}/artifacts/*'
           if-no-files-found: warn
           retention-days: 5
+
+      - name: Show cache statistics
+        if: always()
+        shell: bash
+        run: |
+          ccache -s || true
+          du -sh "$HOME/.ccache" "$HOME/.cache/bazel-disk" 2>/dev/null || true
+
+      - name: Save build cache
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.ccache
+            ~/.cache/bazel-disk
+            ~/.cache/bazelisk
+          key: ${{ steps.cache.outputs.cache-primary-key }}
