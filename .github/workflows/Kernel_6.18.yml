@@ -16,6 +16,7 @@ on:
           - 'user'
           - 'userdebug'
           - 'eng'
+          - 'gki'
       KERNEL_REF:
         description: 'Branch/tag/commit of sushtrsh/kernel-6.18'
         required: true
@@ -194,7 +195,7 @@ jobs:
             echo "module output: $moddir"
           fi
           if [ -n "$src" ]; then
-            find -L "$src" -type f -name '*.ko' -printf '%f\n' 2>/dev/null | sort > "$OUT/modules.txt"
+            find -L "$src" -type f -name '*.ko' -printf '%f\n' 2>/dev/null | sort -u > "$OUT/modules.txt"
             echo "module count: $(wc -l < "$OUT/modules.txt")"
             if [ "${{ inputs.UPLOAD_STAGING }}" = "true" ]; then
               rm -rf "$OUT/staging-pack"
@@ -215,6 +216,24 @@ jobs:
           img=$(find -L "$WS" -type f -path "*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_kernel_aarch64.*/Image" 2>/dev/null | head -n1 || true)
           if [ -n "$img" ]; then
             cp "$img" "$OUT/Image-$(basename "$(dirname "$img")")"
+          fi
+          gki_boot=$(find -L "$WS" -type f -name "boot-lz4.img" 2>/dev/null | head -n1 || true)
+          if [ -n "$gki_boot" ]; then
+            cp "$gki_boot" "$OUT/boot-lz4.img"
+            echo "boot-lz4: $gki_boot"
+          fi
+          sys_dlkm=$(find -L "$WS" -type f -name "system_dlkm.flatten.erofs.img" 2>/dev/null | head -n1 || true)
+          if [ -n "$sys_dlkm" ]; then
+            cp "$sys_dlkm" "$OUT/system_dlkm.flatten.erofs.img"
+            echo "system_dlkm: $sys_dlkm"
+          fi
+          sys_load=$(find -L "$WS" -type f -name "system_dlkm.flatten.modules.load" 2>/dev/null | head -n1 || true)
+          if [ -n "$sys_load" ]; then
+            cp "$sys_load" "$OUT/system_dlkm.flatten.modules.load"
+          fi
+          gki_image=$(find -L "$WS" -type f -path "*/execroot/_main/bazel-out/*/bin/common/kernel_aarch64/Image" 2>/dev/null | head -n1 || true)
+          if [ -n "$gki_image" ]; then
+            cp "$gki_image" "$OUT/Image-gki"
           fi
           ls -lah "$OUT"
 
