@@ -177,9 +177,7 @@ jobs:
           mkdir -p "$OUT"
           stg=""
           moddir=""
-          for d in "$WS"/out_bazel_*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_customer_modules_install.*/staging/lib/modules/6.18.*; do
-            if [ -d "$d" ]; then stg="$d"; fi
-          done
+          stg=$(find -L "$WS" -type d -path "*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_customer_modules_install.*/staging/lib/modules/6.18.*" 2>/dev/null | head -n1 || true)
           if [ -n "$stg" ]; then
             echo "staging: $stg"
             echo "module count: $(ls -1 "$stg"/*.ko | wc -l)"
@@ -188,10 +186,8 @@ jobs:
               tar -C "$stg" -czf "$OUT/${OUT_LABEL}-staging-modules.tar.gz" .
             fi
           else
-            for d in "$WS"/out_bazel_*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_customer_modules_install.${{ inputs.VARIANT }}; do
-              if [ -d "$d" ] && ls "$d"/*.ko >/dev/null 2>&1; then moddir="$d"; fi
-            done
-            if [ -n "$moddir" ]; then
+            moddir=$(find -L "$WS" -type d -path "*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_customer_modules_install.${{ inputs.VARIANT }}" 2>/dev/null | head -n1 || true)
+            if [ -n "$moddir" ] && ls "$moddir"/*.ko >/dev/null 2>&1; then
               echo "module output: $moddir"
               echo "module count: $(ls -1 "$moddir"/*.ko | wc -l)"
               ls -1 "$moddir"/*.ko | xargs -n1 basename | sort > "$OUT/modules.txt"
@@ -204,11 +200,16 @@ jobs:
               fi
             else
               echo "no staging directory or module output found"
+              echo "debug module dirs:"
+              find -L "$WS" -type d -name "mgk_64_k618_customer_modules_install.*" 2>/dev/null | head -n10 || true
+              echo "debug bazel-out dirs:"
+              find -L "$WS" -maxdepth 5 -type d -name "bazel-out" 2>/dev/null | head -n5 || true
             fi
           fi
-          for img in "$WS"/out_bazel_*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_kernel_aarch64.*/Image; do
-            [ -f "$img" ] && cp "$img" "$OUT/Image-$(basename "$(dirname "$img")")" || true
-          done
+          img=$(find -L "$WS" -type f -path "*/execroot/_main/bazel-out/*/bin/kernel_device_modules-6.18/mgk_64_k618_kernel_aarch64.*/Image" 2>/dev/null | head -n1 || true)
+          if [ -n "$img" ]; then
+            cp "$img" "$OUT/Image-$(basename "$(dirname "$img")")"
+          fi
           ls -lah "$OUT"
 
       - name: Upload build artifacts
