@@ -176,7 +176,7 @@ jobs:
           mkdir -p "$OUT"
           export KVER=6.18
           export OUT_DIR="$WS/out_bazel_${DEVICE}"
-          export BAZEL_EXTRA_ARGS="--jobs=$(nproc --all) --disk_cache=$HOME/.cache/bazel-disk"
+          export BAZEL_EXTRA_ARGS="--jobs=$(nproc --all) --disk_cache=$HOME/.cache/bazel-disk --keep_going"
           mkdir -p "$HOME/.cache/bazel-disk"
           echo "bazel jobs: $(nproc --all)"
           cd "$WS"
@@ -185,6 +185,8 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           grep -aE "^(ERROR|FAILED|error:)" "$OUT/build.log" | tail -40 || true
+          echo "=== failing targets ==="
+          grep -aE "^ERROR: .*(failed|failed:)" "$OUT/build.log" 2>/dev/null | sed -E 's/^ERROR: //; s/ failed.*//' | sort -u | head -60 || true
           exit "$rc"
 
       - name: Collect build outputs
